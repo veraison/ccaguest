@@ -26,7 +26,7 @@ impl CcaCustomScheme {
         };
         let policy_hash = Sha256::digest(text.as_bytes());
         let policy = Policy {
-            id: format!("{}-{:x}", file_name, policy_hash),
+            id: format!("{}-{}", file_name, hex::encode(policy_hash)),
             path: path.to_string_lossy().into_owned(),
             text,
         };
