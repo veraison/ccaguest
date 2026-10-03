@@ -34,3 +34,8 @@ regorus = "0.15.0"
 [dev-dependencies]
 wiremock = "0.6.5"
 tempfile = "3.27.0"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+multiple_crate_versions = "allow"
