@@ -138,7 +138,7 @@ Provide the EAR file using the --file (-f) option.
 
 Example:
 ```Shell
-$ ccaguest display ear -f test/json/ear.jwk -p
+$ ccaguest display ear -f test/json/ear.jwt -p
 {
   "ear.verifier-id": {
     "build": "vsts 0.0.1",
@@ -218,7 +218,7 @@ Options:
       --ratsd-url <RATSD_URL>        URL of the RATSD daemon to connect to. Required when --attester is set to `ratsd`. Defaults to `http://localhost:8895`
       --sim-claims <SIM_CLAIMS>      Path to ARM CCA claims file (JSON format) to build a simulated attester (i.e., when --attester is set to `sim`). Default to `test/json/cca-claims.json`
       --sim-iak <SIM_IAK>            Path to ARM CCA iak file (JWK format) to build a simulated attester (i.e., when --attester is set to `sim`). Default to `test/json/iak.jwk`
-      --nonce-raw <NONCE_RAW>        Path to a text file containing nonce as raw bytes
+      --nonce-raw <NONCE_RAW>        Path to a file to read the nonce from as raw bytes
       --nonce-hex <NONCE_HEX>        A hex-encoded nonce passed as a string
       --nonce-b64 <NONCE_B64>        A base64-encoded nonce passed as a string
       --nonce-b64url <NONCE_B64URL>  A base64url-encoded nonce passed as a string
@@ -249,7 +249,7 @@ The CoSERV service can return:
 - Source artifacts
 - Both collected and source artifacts
 
-The result type can be selected using the `--result-type` option.
+The result type can be selected using the `--result-type` option. The command fails early if the CoSERV service does not advertise support for the requested result type in its discovery document.
 
 Users can request signed results by specifying the `--must-sign` option. The CoSERV service must be able to generate signed results in this case.
 
@@ -401,7 +401,7 @@ Options:
       --sim-iak <SIM_IAK>
           Path to ARM CCA iak file (JWK format) to build a simulated attester (i.e., when --attester is set to `sim`). Default to `test/json/iak.jwk`
       --nonce-raw <NONCE_RAW>
-          Path to a text file containing nonce as raw bytes
+          Path to a file to read the nonce from as raw bytes
       --nonce-hex <NONCE_HEX>
           A hex-encoded nonce passed as a string
       --nonce-b64 <NONCE_B64>
@@ -508,7 +508,7 @@ Options:
       --sim-iak <SIM_IAK>
           Path to ARM CCA iak file (JWK format) to build a simulated attester (i.e., when --attester is set to `sim`). Default to `test/json/iak.jwk`
       --nonce-raw <NONCE_RAW>
-          Path to a text file containing nonce as raw bytes
+          Path to a file to read the nonce from as raw bytes
       --nonce-hex <NONCE_HEX>
           A hex-encoded nonce passed as a string
       --nonce-b64 <NONCE_B64>

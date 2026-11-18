@@ -151,7 +151,7 @@ mod ear {
         #[test]
         fn test_display_ear() {
             let args = ear::Args {
-                file: "test/json/ear.jwk".into(),
+                file: "test/json/ear.jwt".into(),
                 common: CommonFlags {
                     pretty: true,
                     force: false,

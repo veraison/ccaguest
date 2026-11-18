@@ -61,8 +61,8 @@ mod evidence {
         #[arg(long, value_parser = utils::validate_input_file_path)]
         sim_iak: Option<PathBuf>,
 
-        /// Path to a text file containing nonce as raw bytes.
-        #[arg(long, value_parser = utils::validate_input_file_path, conflicts_with_all = &["nonce_hex", "nonce_b64", "nonce_b64url"])]
+        /// Path to a file to read the nonce from as raw bytes.
+        #[arg(long, value_parser = utils::validate_input_source_path, conflicts_with_all = &["nonce_hex", "nonce_b64", "nonce_b64url"])]
         nonce_raw: Option<PathBuf>,
 
         /// A hex-encoded nonce passed as a string.
@@ -204,7 +204,7 @@ mod endorsements {
         evidence: Option<PathBuf>,
 
         /// The base URL to a CoSERV service.
-        /// Coserv service should support the result-type=collected.
+        /// The service must advertise support for the requested --result-type in its discovery document.
         #[arg(short = 'S', long, value_parser = utils::validate_base_url)]
         coserv_server: String,
 

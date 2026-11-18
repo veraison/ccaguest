@@ -78,8 +78,8 @@ mod local {
         #[arg(long, value_parser = utils::validate_input_file_path)]
         sim_iak: Option<PathBuf>,
 
-        /// Path to a text file containing nonce as raw bytes.
-        #[arg(long, value_parser = utils::validate_input_file_path, conflicts_with_all = &["evidence", "nonce_hex", "nonce_b64", "nonce_b64url"])]
+        /// Path to a file to read the nonce from as raw bytes.
+        #[arg(long, value_parser = utils::validate_input_source_path, conflicts_with_all = &["evidence", "nonce_hex", "nonce_b64", "nonce_b64url"])]
         nonce_raw: Option<PathBuf>,
 
         /// A hex-encoded nonce passed as a string.
@@ -499,8 +499,8 @@ mod remote {
         #[arg(long, value_parser = utils::validate_input_file_path)]
         sim_iak: Option<PathBuf>,
 
-        /// Path to a text file containing nonce as raw bytes.
-        #[arg(long, value_parser = utils::validate_input_file_path, conflicts_with_all = &["evidence", "nonce_hex", "nonce_b64", "nonce_b64url"])]
+        /// Path to a file to read the nonce from as raw bytes.
+        #[arg(long, value_parser = utils::validate_input_source_path, conflicts_with_all = &["evidence", "nonce_hex", "nonce_b64", "nonce_b64url"])]
         nonce_raw: Option<PathBuf>,
 
         /// A hex-encoded nonce passed as a string.
@@ -811,7 +811,7 @@ mod remote {
                 .block_on(async { start_mock_verification_server().await });
 
             let temp_dir = tempfile::tempdir().unwrap();
-            let output_path = temp_dir.path().join("test_ear.jwk");
+            let output_path = temp_dir.path().join("test_ear.jwt");
 
             let args = remote::Args {
                 verification_server: server.uri(),
@@ -844,7 +844,7 @@ mod remote {
                 .block_on(async { start_mock_verification_server().await });
 
             let temp_dir = tempfile::tempdir().unwrap();
-            let output_path = temp_dir.path().join("test_ear.jwk");
+            let output_path = temp_dir.path().join("test_ear.jwt");
 
             let args = remote::Args {
                 verification_server: server.uri(),
