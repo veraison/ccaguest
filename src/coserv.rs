@@ -18,7 +18,7 @@ use coserv_rs::{
         EnvironmentSelectorMap, OpensslVerifier, ResultTypeChoice, StatefulClassBuilder,
         StatefulInstanceBuilder, TimeStamp,
     },
-    discovery::ResultVerificationKey,
+    discovery::{ArtifactType, Capability, ResultVerificationKey},
 };
 
 use veraison_apiclient::{
@@ -47,6 +47,72 @@ impl From<&ResultType> for ResultTypeChoice {
     }
 }
 
+impl ResultType {
+    /// Artifact categories that the CoSERV service must support to serve this result type.
+    fn required_artifacts(&self) -> &'static [ArtifactType] {
+        match self {
+            ResultType::Collected => &[ArtifactType::Collected],
+            ResultType::Source => &[ArtifactType::Source],
+            ResultType::Both => &[ArtifactType::Collected, ArtifactType::Source],
+        }
+    }
+}
+
+/// Media type for unsigned CoSERV results.
+const UNSIGNED_COSERV_MEDIA_TYPE: &str = "application/coserv+cbor";
+/// Media type for signed CoSERV results.
+const SIGNED_COSERV_MEDIA_TYPE: &str = "application/coserv+cose";
+
+/// Check that the CoSERV service advertises support for `result_type` in its discovery
+/// document capabilities, as per draft-ietf-rats-coserv §6.1.2.1.2 and §6.1.3.
+///
+/// Artifact support is advertised per profiled media type, so the check looks only at
+/// the capability whose media type is the one that will be requested
+/// (`application/coserv+cose` if `must_sign`, otherwise `application/coserv+cbor`) and
+/// whose `profile` parameter exactly equals `profile`. That capability must list every
+/// artifact category required by `result_type`.
+fn check_result_type_supported(
+    capabilities: &[Capability],
+    profile: &str,
+    must_sign: bool,
+    result_type: &ResultType,
+) -> Result<()> {
+    let media_type = if must_sign {
+        SIGNED_COSERV_MEDIA_TYPE
+    } else {
+        UNSIGNED_COSERV_MEDIA_TYPE
+    };
+
+    let capability = capabilities
+        .iter()
+        .find(|c| {
+            c.media_type.essence_str() == media_type
+                && c.media_type
+                    .get_param("profile")
+                    .is_some_and(|p| p.as_str() == profile)
+        })
+        .ok_or_else(|| {
+            Error::custom(format!(
+                "CoSERV service does not support media type {media_type}; profile=\"{profile}\""
+            ))
+        })?;
+
+    let required = result_type.required_artifacts();
+    if required
+        .iter()
+        .all(|a| capability.artifact_support.contains(a))
+    {
+        Ok(())
+    } else {
+        Err(Error::custom(format!(
+            "result type {:?} is not supported by the CoSERV service for {media_type}; profile=\"{profile}\"",
+            result_type
+                .to_possible_value()
+                .map_or_else(|| format!("{result_type:?}"), |v| v.get_name().to_string())
+        )))
+    }
+}
+
 /// create trust anchor query and run it against the CoSERV service
 pub fn get_platform_ta_using_inst_id(
     inst_id: Vec<u8>,
@@ -60,10 +126,12 @@ pub fn get_platform_ta_using_inst_id(
 
     run_discovery_and_query(
         &ta_query,
+        DEFAULT_CCA_PLATFORM_PROFILE,
         coserv_service_base_url,
         ca_cert,
         cache,
         must_sign,
+        result_type,
     )
 }
 
@@ -80,10 +148,12 @@ pub fn get_platform_rv_using_impl_id(
 
     run_discovery_and_query(
         &rv_query,
+        DEFAULT_CCA_PLATFORM_PROFILE,
         coserv_service_base_url,
         ca_cert,
         cache,
         must_sign,
+        result_type,
     )
 }
 
@@ -100,29 +170,43 @@ pub fn get_realm_rv_using_cca_rim(
 
     run_discovery_and_query(
         &rv_query,
+        DEFAULT_CCA_REALM_PROFILE,
         coserv_service_base_url,
         ca_cert,
         cache,
         must_sign,
+        result_type,
     )
 }
 
 /// run discovery and query against the CoSERV service
+///
+/// `profile` must be the profile that `query` was built with. The discovery document
+/// is checked for support of `result_type` under this profile.
 fn run_discovery_and_query<'a>(
     query: &Coserv<'a>,
+    profile: &str,
     coserv_service_base_url: &str,
     ca_cert: Option<&PathBuf>,
     cache: Option<&PathBuf>,
     must_sign: bool,
+    result_type: &ResultType,
 ) -> Result<Coserv<'a>> {
     let rt = Runtime::new()
         .map_err(|e| Error::custom(format!("could not create tokio runtime: {e}")))?;
 
     rt.block_on(async {
-        QueryClient::run_discovery(coserv_service_base_url, ca_cert, cache)
-            .await?
-            .run_query(query, must_sign)
-            .await
+        QueryClient::run_discovery(
+            coserv_service_base_url,
+            ca_cert,
+            cache,
+            profile,
+            must_sign,
+            result_type,
+        )
+        .await?
+        .run_query(query, must_sign)
+        .await
     })
 }
 
@@ -240,6 +324,9 @@ impl QueryClient {
         coserv_service_base_url: &str,
         ca_cert: Option<&PathBuf>,
         cache_path: Option<&PathBuf>,
+        profile: &str,
+        must_sign: bool,
+        result_type: &ResultType,
     ) -> Result<QueryClient> {
         let mut discovery_builder =
             DiscoveryBuilder::new().with_base_url(coserv_service_base_url.to_string());
@@ -264,6 +351,8 @@ impl QueryClient {
             "discovered api endpoints: {:?}",
             discovery_doc.api_endpoints
         );
+
+        check_result_type_supported(&discovery_doc.capabilities, profile, must_sign, result_type)?;
 
         // Extract the request-response API endpoint
         let endpoint = discovery_doc
@@ -364,5 +453,183 @@ impl QueryClient {
 
     fn supports_signing(&self) -> bool {
         self.verifier.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use coserv_rs::discovery::DiscoveryDocument;
+    use std::collections::HashSet;
+
+    fn fixture_capabilities() -> Vec<Capability> {
+        let doc: DiscoveryDocument = serde_json::from_str(
+            &std::fs::read_to_string("test/json/coservdiscoverydoc.json").unwrap(),
+        )
+        .unwrap();
+        doc.capabilities
+    }
+
+    fn capability(media_type: &str, profile: &str, artifacts: &[ArtifactType]) -> Capability {
+        Capability {
+            media_type: format!("{media_type}; profile=\"{profile}\"")
+                .parse()
+                .unwrap(),
+            artifact_support: artifacts.iter().cloned().collect::<HashSet<_>>(),
+        }
+    }
+
+    #[test]
+    fn collected_is_supported_by_fixture_signed_and_unsigned() {
+        let caps = fixture_capabilities();
+        for profile in [DEFAULT_CCA_PLATFORM_PROFILE, DEFAULT_CCA_REALM_PROFILE] {
+            for must_sign in [false, true] {
+                assert!(
+                    check_result_type_supported(&caps, profile, must_sign, &ResultType::Collected)
+                        .is_ok(),
+                    "{profile} must_sign={must_sign}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn realm_profile_is_checked_against_realm_capability() {
+        // Only the platform profile is advertised: the realm check must fail.
+        let caps = vec![capability(
+            UNSIGNED_COSERV_MEDIA_TYPE,
+            DEFAULT_CCA_PLATFORM_PROFILE,
+            &[ArtifactType::Collected],
+        )];
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                false,
+                &ResultType::Collected
+            )
+            .is_ok()
+        );
+        let err = check_result_type_supported(
+            &caps,
+            DEFAULT_CCA_REALM_PROFILE,
+            false,
+            &ResultType::Collected,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("cca_realm"), "{err}");
+    }
+
+    #[test]
+    fn source_and_both_are_rejected_by_fixture() {
+        let caps = fixture_capabilities();
+        for rt in [ResultType::Source, ResultType::Both] {
+            let err = check_result_type_supported(&caps, DEFAULT_CCA_PLATFORM_PROFILE, false, &rt)
+                .unwrap_err();
+            assert!(err.to_string().contains("not supported"), "{err}");
+        }
+    }
+
+    #[test]
+    fn unadvertised_profile_is_rejected() {
+        let caps = vec![capability(
+            UNSIGNED_COSERV_MEDIA_TYPE,
+            "tag:arm.com,2025:cca_platform#1.0.0",
+            &[ArtifactType::Collected],
+        )];
+        let err = check_result_type_supported(
+            &caps,
+            DEFAULT_CCA_PLATFORM_PROFILE,
+            false,
+            &ResultType::Collected,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("does not support"), "{err}");
+    }
+
+    #[test]
+    fn other_profiles_are_not_considered() {
+        // Only another profile supports source, so source must be rejected for ours.
+        let caps = vec![
+            capability(
+                UNSIGNED_COSERV_MEDIA_TYPE,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                &[ArtifactType::Collected],
+            ),
+            capability(
+                UNSIGNED_COSERV_MEDIA_TYPE,
+                "tag:other,2025:x",
+                &[ArtifactType::Source],
+            ),
+        ];
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                false,
+                &ResultType::Source
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn signed_and_unsigned_variants_are_checked_separately() {
+        // Only the unsigned variant is advertised: unsigned passes, signed is rejected.
+        let caps = vec![capability(
+            UNSIGNED_COSERV_MEDIA_TYPE,
+            DEFAULT_CCA_PLATFORM_PROFILE,
+            &[ArtifactType::Collected],
+        )];
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                false,
+                &ResultType::Collected
+            )
+            .is_ok()
+        );
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                true,
+                &ResultType::Collected
+            )
+            .is_err()
+        );
+
+        // Signed variant supports source, unsigned does not.
+        let caps = vec![
+            capability(
+                UNSIGNED_COSERV_MEDIA_TYPE,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                &[ArtifactType::Collected],
+            ),
+            capability(
+                SIGNED_COSERV_MEDIA_TYPE,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                &[ArtifactType::Collected, ArtifactType::Source],
+            ),
+        ];
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                true,
+                &ResultType::Both
+            )
+            .is_ok()
+        );
+        assert!(
+            check_result_type_supported(
+                &caps,
+                DEFAULT_CCA_PLATFORM_PROFILE,
+                false,
+                &ResultType::Both
+            )
+            .is_err()
+        );
     }
 }
