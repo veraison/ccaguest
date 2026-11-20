@@ -18,7 +18,7 @@ thiserror = "2.0.20"
 url = { version = "2.5.8", features = ["serde"] }
 base64 = "0.23.1"
 serde_json = "1.0.151"
-regl = { git = "https://github.com/veraison/rust-regl.git", rev = "14cf613"}
+regl = { git = "https://github.com/veraison/rust-regl.git", rev = "38dd5d6"}
 rand = "0.10.2"
 hex = "0.4.3"
 tokio = "1.53.1"
