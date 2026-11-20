@@ -3,8 +3,9 @@
 
 use coserv_rs::coserv::corim_rs::{Corim, ProfileTypeChoice};
 use coserv_rs::coserv::{Coserv, CoservProfile, ResultSetTypeChoice};
+use cover::corim::KeyRelation;
 use cover::result::{Error, Result};
-use cover::{CorimStore, EvRelation, EvsRelation, RvRelation};
+use cover::{CorimStore, EvRelation, RvRelation};
 use serde::{Deserialize, Serialize};
 use std::vec::IntoIter;
 
@@ -14,8 +15,8 @@ pub struct CoservParseResult<'a> {
     pub rv_list: Vec<RvRelation<'a>>,
     #[serde(rename = "ev-list")]
     pub ev_list: Vec<EvRelation<'a>>,
-    #[serde(rename = "evs-list")]
-    pub evs_list: Vec<EvsRelation<'a>>,
+    #[serde(rename = "key-list")]
+    pub key_list: Vec<KeyRelation<'a>>,
 }
 
 impl<'a> CoservParseResult<'a> {
@@ -23,14 +24,14 @@ impl<'a> CoservParseResult<'a> {
         CoservParseResult {
             rv_list: vec![],
             ev_list: vec![],
-            evs_list: vec![],
+            key_list: vec![],
         }
     }
 
     pub fn append(&mut self, other: &mut CoservParseResult<'a>) {
         self.rv_list.append(&mut other.rv_list);
         self.ev_list.append(&mut other.ev_list);
-        self.evs_list.append(&mut other.evs_list);
+        self.key_list.append(&mut other.key_list);
     }
 
     pub fn update_from_coserv_result<'b>(
@@ -55,9 +56,10 @@ impl<'a> CoservParseResult<'a> {
                 for ta_quad in &ta.ak_quads {
                     let akt = &ta_quad.triple;
                     let authority = &ta_quad.authorities;
-                    self.ev_list.push(EvRelation::from_attest_key_triple_record(
-                        akt, profile, authority,
-                    )?);
+                    self.key_list
+                        .push(KeyRelation::from_attest_key_triple_record(
+                            akt, profile, authority,
+                        )?);
                     updated = true;
                 }
             }
@@ -109,7 +111,7 @@ impl Default for MemCoservStore<'_> {
 impl<'a> CorimStore<'a> for MemCoservStore<'a> {
     type RvIter = IntoIter<RvRelation<'a>>;
     type EvIter = IntoIter<EvRelation<'a>>;
-    type EvsIter = IntoIter<EvsRelation<'a>>;
+    type KeyIter = IntoIter<KeyRelation<'a>>;
 
     #[allow(clippy::needless_lifetimes)]
     fn add<'b>(&mut self, _corim: &Corim<'b>) -> Result<()> {
@@ -126,8 +128,8 @@ impl<'a> CorimStore<'a> for MemCoservStore<'a> {
         self.items.ev_list.clone().into_iter()
     }
 
-    fn iter_evs(&self) -> Self::EvsIter {
-        self.items.evs_list.clone().into_iter()
+    fn iter_keys(&self) -> Self::KeyIter {
+        self.items.key_list.clone().into_iter()
     }
 }
 
@@ -191,7 +193,7 @@ mod tests {
         // The test data provides 1 reference value triple, but we shouldn't have any endorsed values yet
         assert_eq!(store.items.rv_list.len(), 1);
         assert_eq!(store.items.ev_list.len(), 0);
-        assert_eq!(store.items.evs_list.len(), 0);
+        assert_eq!(store.items.key_list.len(), 0);
 
         // There should be 14 measurement maps in the RV triple
         let rvs = store.items.rv_list.first().unwrap().clone();
@@ -203,8 +205,8 @@ mod tests {
 
         // The test data provides 1 endorsed values - so we should have that, plus the 1 reference value still
         assert_eq!(store.items.rv_list.len(), 1);
-        assert_eq!(store.items.ev_list.len(), 1);
-        assert_eq!(store.items.evs_list.len(), 0);
+        assert_eq!(store.items.ev_list.len(), 0);
+        assert_eq!(store.items.key_list.len(), 1);
     }
 
     #[test]

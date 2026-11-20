@@ -358,8 +358,8 @@ mod local {
         #[test]
         fn test_verify_local_no_policy() {
             let ear = get_ear(None).unwrap();
-            assert!(&ear["submods"]["platform"]["ear.status"] == "affirming");
-            assert!(&ear["submods"]["realm"]["ear.status"] == "warning");
+            assert!(&ear["submods"]["platform"]["ear_status"] == "affirming");
+            assert!(&ear["submods"]["realm"]["ear_status"] == "warning");
         }
 
         #[test]
@@ -367,7 +367,7 @@ mod local {
             let policy_path = PathBuf::from("test/policy/empty.rego");
             let ear = get_ear(Some(policy_path.clone())).unwrap();
             let id = get_policy_id(policy_path).unwrap();
-            assert!(&ear["submods"][&id]["ear.status"] == "none");
+            assert!(&ear["submods"][&id]["ear_status"] == "none");
         }
 
         #[test]
@@ -375,7 +375,7 @@ mod local {
             let policy_path = PathBuf::from("test/policy/allow-all.rego");
             let ear = get_ear(Some(policy_path.clone())).unwrap();
             let id = get_policy_id(policy_path).unwrap();
-            assert!(&ear["submods"][&id]["ear.status"] == "affirming");
+            assert!(&ear["submods"][&id]["ear_status"] == "affirming");
         }
 
         #[test]
@@ -383,7 +383,7 @@ mod local {
             let policy_path = PathBuf::from("test/policy/deny-all.rego");
             let ear = get_ear(Some(policy_path.clone())).unwrap();
             let id = get_policy_id(policy_path).unwrap();
-            assert!(&ear["submods"][&id]["ear.status"] == "contraindicated");
+            assert!(&ear["submods"][&id]["ear_status"] == "contraindicated");
         }
     }
 }

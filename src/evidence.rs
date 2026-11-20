@@ -6,7 +6,7 @@ use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use log::{debug, warn};
+use log::debug;
 use rand::{TryRng, rng};
 use regl::attesters::{
     Attester,
@@ -57,7 +57,7 @@ pub fn build_attester(
     match kind {
         AttesterKind::Ratsd => {
             let url = ratsd_url.unwrap_or_else(|| {
-                warn!("using ratsd-url: http://localhost:8895");
+                debug!("Using default ratsd-url: http://localhost:8895");
                 "http://localhost:8895"
             });
             Ok(Box::new(CcaRatsdAttester::with_url(url)?))
