@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use coserv_rs::coserv::corim_rs::{Corim, ProfileTypeChoice};
-use coserv_rs::coserv::{Coserv, CoservProfile, ResultSetTypeChoice};
+use coserv_rs::coserv::{Coserv, CoservProfile, ResultSetTypeChoice, TimeStamp};
 use cover::corim::KeyRelation;
 use cover::result::{Error, Result};
 use cover::{CorimStore, EvRelation, RvRelation};
@@ -153,6 +153,10 @@ impl<'a> MemCoservStore<'a> {
 #[allow(clippy::needless_lifetimes)]
 pub fn parse_coserv<'a, 'b>(coserv: &Coserv<'a>) -> Result<CoservParseResult<'b>> {
     if let Some(coserv_result_set) = &coserv.results {
+        // verify expiry
+        if coserv_result_set.expiry <= TimeStamp::now() {
+            return Err(Error::custom("parsed coserv result has expired"));
+        }
         if let Some(result_set) = &coserv_result_set.result_set {
             let mut result = CoservParseResult::new();
             let profile = match &coserv.profile {
@@ -215,6 +219,7 @@ mod tests {
 
         let evidence_bytes = include_bytes!("../test/cbor/ccatoken.cbor");
         let rv_coserv_bytes = include_bytes!("../test/cbor/rv_result.cbor");
+        let rrv_coserv_bytes = include_bytes!("../test/cbor/rrv_result.cbor");
         let ta_coserv_bytes = include_bytes!("../test/cbor/ta_result.cbor");
 
         store
@@ -223,7 +228,11 @@ mod tests {
 
         store
             .add_coserv_cbor_bytes(ta_coserv_bytes)
-            .expect("failed to add CCA trust anchor CoSERV results into the store");
+            .expect("failed to add CCA platform reference value CoSERV results into the store");
+
+        store
+            .add_coserv_cbor_bytes(rrv_coserv_bytes)
+            .expect("failed to add CCA realm reference value CoSERV results into the store");
 
         let mut schemes = HashMap::new();
         let cca_scheme: Box<dyn Scheme> = Box::new(CcaScheme::new());
@@ -246,6 +255,6 @@ mod tests {
 
         // We should get full Affirming status for the platform, but Warning status for the realm (due to the absence of RIM/REM references)
         assert_eq!(submod_platform.status.to_string(), "affirming");
-        assert_eq!(submod_realm.status.to_string(), "warning");
+        assert_eq!(submod_realm.status.to_string(), "affirming");
     }
 }
