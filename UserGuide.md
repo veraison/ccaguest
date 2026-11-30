@@ -236,9 +236,10 @@ This command fetches endorsements from a [remote CoSERV service](https://github.
 
 Endorsements are fetched using one (or a combination) of the following inputs:
 
-- Implementation ID (impl-id) to retrieve reference values.
+- Implementation ID (impl-id) to retrieve platform reference values.
+- Realm Initial Measurement (cca-rim) to retrieve realm reference values.
 - Instance ID (inst-id) to retrieve trust anchors.
-- Evidence file, from which the implementation ID and instance ID are extracted automatically. This can be provided only if neither `impl-id` nor `inst-id` are given.
+- Evidence file, from which the Implementation ID, Instance ID, Realm RIM are extracted automatically. This can be provided only if neither `impl-id`, `inst-id` nor `cca-rim` are given.
 
 The user must specify the CoSERV server base URL. Optional parameters can be provided to configure TLS certs, local caching, and signing requirements.
 
@@ -255,20 +256,22 @@ Users can request signed results by specifying the `--must-sign` option. The CoS
 By default:
 
 - Trust anchor CoSERV results are stored in coserv_ta.cbor
-- Reference value CoSERV results are stored in coserv_rv.cbor
+- Platform Reference value CoSERV results are stored in coserv_rv.cbor
+- Realm Reference value CoSERV results are stored in coserv_rrv.cbor
 
-Both files are created in the current working directory unless alternative output paths are specified.
+All files are created in the current working directory unless alternative output paths are specified.
 
 Example:
 ```Shell
 $ ccaguest fetch endorsements -e test/cbor/ccatoken.cbor -S http://localhost:1234
-[2026-07-22T11:09:14Z INFO  ccaguest::fetch::endorsements] Trust anchors saved to: "coserv_ta.cbor"
-[2026-07-22T11:09:14Z INFO  ccaguest::fetch::endorsements] Reference values saved to: "coserv_rv.cbor"
-[2026-07-22T11:09:14Z INFO  ccaguest] done.
+[2026-10-07T10:41:32Z INFO  ccaguest::fetch::endorsements] Trust anchors saved to: "coserv_ta.cbor"
+[2026-10-07T10:41:32Z INFO  ccaguest::fetch::endorsements] Platform Reference values saved to: "coserv_rv.cbor"
+[2026-10-07T10:41:32Z INFO  ccaguest::fetch::endorsements] Realm Reference values saved to: "coserv_rrv.cbor"
+[2026-10-07T10:41:32Z INFO  ccaguest] done.
 ```
 
 >[!NOTE] \
->In this and the subsequent sections, CoSERV queries might be required. For the output examples, `ccaguest` uses the CCA profile: "tag:arm.com,2025:cca_platform#1.0.0". This is used because it's supported in Veraison CoSERV service as of today.
+>In this and the subsequent sections, CoSERV queries might be required. For the output examples, `ccaguest` uses the CCA profiles: "tag:arm.com,2025:cca_platform#1.0.0" and "tag:arm.com,2025:cca_realm#1.0.0". This is used because it's supported in Veraison CoSERV service as of today.
 
 Help:
 ```Shell
@@ -278,21 +281,40 @@ Fetch endorsements
 Usage: ccaguest fetch endorsements [OPTIONS] --coserv-server <COSERV_SERVER>
 
 Options:
-  -E, --impl-id <IMPL_ID>              Implementation ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch reference values
-  -v, --verbose...                     Increase logging verbosity
-  -I, --inst-id <INST_ID>              Instance ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch trust anchors
-  -q, --quiet...                       Decrease logging verbosity
-  -e, --evidence <EVIDENCE>            Path to an evidence file in CBOR format. Use this to extract impl-id and inst-id and then fetch endorsements
-  -S, --coserv-server <COSERV_SERVER>  The base URL to a CoSERV service. Coserv service should support the result-type=collected
-  -t, --ca-cert <CA_CERT>              The path to an X509 certificate to bootstrap TLS handshakes with the CoSERV service
-  -l, --local-cache <LOCAL_CACHE>      The path to the directory where local coserv results will be cached. If not specified, no local caching is performed, and all CoSERV requests will go to the server
-      --must-sign                      The server MUST sign CoSERV results. The command fails if the server does not support signing
-  -r, --result-type <RESULT_TYPE>      CoSERV Result type [default: collected] [possible values: collected, source, both]
-      --output-ta <OUTPUT_TA>          Output file path for fetched trust anchor. If not specified, the trust anchor output will be saved to default `coserv_ta.cbor` in the current working directory [default: coserv_ta.cbor]
-      --output-rv <OUTPUT_RV>          Output file path for fetched reference values. If not specified, the reference values will be saved to default `coserv_rv.cbor` in the current working directory [default: coserv_rv.cbor]
-  -p, --pretty                         Pretty print the output
-      --force                          Force write if output exists
-  -h, --help                           Print help
+  -E, --impl-id <IMPL_ID>
+          Implementation ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch platform reference values
+  -v, --verbose...
+          Increase logging verbosity
+  -q, --quiet...
+          Decrease logging verbosity
+  -R, --cca-rim <CCA_RIM>
+          Realm Initial Measurement (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch realm reference values
+  -I, --inst-id <INST_ID>
+          Instance ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch trust anchors
+  -e, --evidence <EVIDENCE>
+          Path to an evidence file in CBOR format. Use this to extract impl-id, inst-id and cca-rim and then fetch endorsements
+  -S, --coserv-server <COSERV_SERVER>
+          The base URL to a CoSERV service. Coserv service should support the result-type=collected
+  -t, --ca-cert <CA_CERT>
+          The path to an X509 certificate to bootstrap TLS handshakes with the CoSERV service
+  -l, --local-cache <LOCAL_CACHE>
+          The path to the directory where local coserv results will be cached. If not specified, no local caching is performed, and all CoSERV requests will go to the server
+      --must-sign
+          The server MUST sign CoSERV results. The command fails if the server does not support signing
+  -r, --result-type <RESULT_TYPE>
+          CoSERV Result type [default: collected] [possible values: collected, source, both]
+      --output-ta <OUTPUT_TA>
+          Output file path for fetched trust anchor. If not specified, the trust anchor output will be saved to default `coserv_ta.cbor` in the current working directory [default: coserv_ta.cbor]
+      --output-rv <OUTPUT_RV>
+          Output file path for fetched platform reference values. If not specified, the reference values will be saved to default `coserv_rv.cbor` in the current working directory [default: coserv_rv.cbor]
+      --output-realm-rv <OUTPUT_REALM_RV>
+          Output file path for fetched realm reference values. If not specified, the reference values will be saved to default `coserv_rrv.cbor` in the current working directory [default: coserv_rrv.cbor]
+  -p, --pretty
+          Pretty print the output
+      --force
+          Force write if output exists
+  -h, --help
+          Print help
 ```
 
 ### 5. `ccaguest verify local`
@@ -365,7 +387,7 @@ Usage: ccaguest verify local [OPTIONS]
 
 Options:
   -e, --evidence <EVIDENCE>
-          Path to an evidence file in CBOR format. If not provided, a new evidence will be generated at runtime using Regl. The nonce can be provided in either of the following forms: - A text file containing the raw nonce bytes. - A string containing a hex- or base64-encoded nonce. The argument for that includes the nonce encoding(--nonce_<raw | hex | base64 | base64url>). If the nonce is not exactly 64B long, it is truncated or right-padded with 0s to make it 64B long
+          Path to an evidence file in CBOR format. If not provided, a new evidence will be generated at runtime using Regl. The nonce can be provided in either of the following forms: - A text file containing the raw nonce bytes. - A string containing a hex- or base64-encoded nonce. The argument for that includes the nonce's encoding(--nonce_<raw | hex | base64 | base64url>). If the nonce is not exactly 64B long, it is truncated or right-padded with 0s to make it 64B long
   -v, --verbose...
           Increase logging verbosity
   -a, --attester <ATTESTER>
@@ -386,8 +408,10 @@ Options:
           A base64-encoded nonce passed as a string
       --nonce-b64url <NONCE_B64URL>
           A base64url-encoded nonce passed as a string
-  -R, --reference-values <REFERENCE_VALUES>
-          Path to the reference values file. Must be a CoSERV results file in CBOR format
+  -R, --platform-rv <REFERENCE_VALUES>
+          Path to the platform reference values file. Must be a CoSERV results file in CBOR format
+  -V, --realm-rv <REALM_REFERENCE_VALUES>
+          Path to the realm reference values file. Must be a CoSERV results file in CBOR format
   -T, --trust-anchor <TRUST_ANCHOR>
           Path to the trust anchor file. Must be a CoSERV results file in CBOR format
   -S, --coserv-server <COSERV_SERVER>

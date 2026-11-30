@@ -32,12 +32,16 @@ pub fn cmd(command: VerifyCmd) -> Result<()> {
 
 mod local {
     use super::*;
-    use crate::coserv::{ResultType, get_reference_values, get_trust_anchor};
+    use crate::coserv::{
+        ResultType, get_platform_rv_using_impl_id, get_platform_ta_using_inst_id,
+        get_realm_rv_using_cca_rim,
+    };
     use crate::evidence::{AttesterKind, generate_evidence, get_nonce};
     use crate::scheme::CcaCustomScheme;
     use crate::store::MemCoservStore;
     use crate::utils;
     use cover::{CcaScheme, Scheme, Verifier};
+    use log::warn;
     use std::collections::HashMap;
 
     #[derive(Debug, Parser)]
@@ -87,9 +91,13 @@ mod local {
         #[arg(long, conflicts_with_all = &["evidence","nonce_raw", "nonce_hex", "nonce_b64"])]
         nonce_b64url: Option<String>,
 
-        /// Path to the reference values file. Must be a CoSERV results file in CBOR format.
-        #[arg(short = 'R', long, value_parser = utils::validate_input_file_path)]
+        /// Path to the platform reference values file. Must be a CoSERV results file in CBOR format.
+        #[arg(short = 'R', long = "platform-rv", value_parser = utils::validate_input_file_path)]
         reference_values: Option<PathBuf>,
+
+        /// Path to the realm reference values file. Must be a CoSERV results file in CBOR format.
+        #[arg(short = 'V', long = "realm-rv", value_parser = utils::validate_input_file_path)]
+        realm_reference_values: Option<PathBuf>,
 
         /// Path to the trust anchor file. Must be a CoSERV results file in CBOR format.
         #[arg(short = 'T', long, value_parser = utils::validate_input_file_path)]
@@ -151,6 +159,7 @@ mod local {
             nonce_b64,
             nonce_b64url,
             reference_values,
+            realm_reference_values,
             trust_anchor,
             coserv_server,
             ca_cert,
@@ -172,6 +181,7 @@ mod local {
             nonce_b64={nonce_b64:?}, \n
             nonce_b64url={nonce_b64url:?}, \n
             reference_values={reference_values:?}, \n
+            realm_reference_values={realm_reference_values:?}, \n
             trust_anchor={trust_anchor:?}, \n
             coserv_server={coserv_server:?}, \n
             ca_cert={ca_cert:?}, \n
@@ -205,7 +215,7 @@ mod local {
         // read endorsements from the provided files or fetch from remote coserv service
         if let Some(file) = reference_values {
             let ref_values = fs::read(&file)?;
-            debug!("Reading reference values from file: {file:?}");
+            debug!("Reading platform reference values from file: {file:?}");
             coserv_store.add_coserv_cbor_bytes(ref_values.as_slice())?;
         } else {
             let impl_id_bytes = evidence.platform.implementation_id;
@@ -218,7 +228,7 @@ mod local {
                 });
             };
             debug!("Fetching reference values for impl_id");
-            let result_rv = get_reference_values(
+            let result_rv = get_platform_rv_using_impl_id(
                 impl_id_bytes,
                 coserv_server,
                 ca_cert.as_ref(),
@@ -226,8 +236,41 @@ mod local {
                 must_sign,
                 &ResultType::Collected,
             )?;
-            debug!("Reference values: {:?}", result_rv);
+            debug!("Platform Reference values: {:?}", result_rv);
             coserv_store.add_coserv(&result_rv)?;
+        }
+
+        if let Some(file) = realm_reference_values {
+            let ref_values = fs::read(&file)?;
+            debug!("Reading realm reference values from file: {file:?}");
+            coserv_store.add_coserv_cbor_bytes(ref_values.as_slice())?;
+        } else {
+            let cca_rim_bytes = evidence.realm.initial_measurement;
+            debug!("got cca_rim: {cca_rim_bytes:?} from evidence");
+
+            if let Some(coserv_server) = &coserv_server {
+                debug!("Fetching reference values for cca_rim");
+                let result_rv = get_realm_rv_using_cca_rim(
+                    cca_rim_bytes,
+                    coserv_server,
+                    ca_cert.as_ref(),
+                    local_cache.as_ref(),
+                    must_sign,
+                    &ResultType::Collected,
+                )?;
+                debug!("Realm Reference values: {:?}", result_rv);
+                if let Some(res) = &result_rv.results {
+                    if res.result_set.is_none() {
+                        warn!("CoSERV Service returned empty realm reference values")
+                    } else {
+                        coserv_store.add_coserv(&result_rv)?;
+                    }
+                } else {
+                    return Err(Error::custom("The CoSERV object has empty result set."));
+                }
+            } else {
+                debug!("No coserv server url provided!");
+            }
         }
 
         if let Some(file) = trust_anchor {
@@ -245,7 +288,7 @@ mod local {
                 });
             };
             debug!("Fetching trust anchors for inst_id");
-            let result_ta = get_trust_anchor(
+            let result_ta = get_platform_ta_using_inst_id(
                 inst_id_bytes,
                 coserv_server,
                 ca_cert.as_ref(),
@@ -336,6 +379,7 @@ mod local {
                 nonce_b64url: None,
                 coserv_server: None,
                 reference_values: Some("test/cbor/rv_result.cbor".into()),
+                realm_reference_values: Some("test/cbor/rrv_result.cbor".into()),
                 trust_anchor: Some("test/cbor/ta_result.cbor".into()),
                 ca_cert: None,
                 local_cache: None,
@@ -359,7 +403,7 @@ mod local {
         fn test_verify_local_no_policy() {
             let ear = get_ear(None).unwrap();
             assert!(&ear["submods"]["platform"]["ear_status"] == "affirming");
-            assert!(&ear["submods"]["realm"]["ear_status"] == "warning");
+            assert!(&ear["submods"]["realm"]["ear_status"] == "affirming");
         }
 
         #[test]
@@ -398,7 +442,7 @@ mod remote {
         ChallengeResponseBuilder, DiscoveryBuilder, Nonce, ServiceState, http::ConfigureHttp,
     };
 
-    // TODO: update this to `application/eat+cwt; eat_profile="` once the Veraison service supports it.
+    // TODO: update as per latest ccatoken media-type and profile once the Veraison service supports it.
     // and also update the related test files.
     // Evidence media type for CCA attestation evidence.
     const MEDIA_TYPE: &str =
