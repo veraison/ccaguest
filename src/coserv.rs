@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::error::{Error, Result};
+use crate::utils::validate_cca_rim_length;
 use clap::ValueEnum;
-use log::debug;
+use log::{debug, warn};
 use std::path::PathBuf;
 use tokio::runtime::Runtime;
 
@@ -15,7 +16,7 @@ use coserv_rs::{
     coserv::{
         ArtifactTypeChoice, Coserv, CoservBuilder, CoservEnvQueryBuilder, CoservProfile,
         EnvironmentSelectorMap, OpensslVerifier, ResultTypeChoice, StatefulClassBuilder,
-        StatefulInstanceBuilder,
+        StatefulInstanceBuilder, TimeStamp,
     },
     discovery::ResultVerificationKey,
 };
@@ -26,7 +27,8 @@ use veraison_apiclient::{
     http::ConfigureHttp,
 };
 
-pub const DEFAULT_CCA_PROFILE: &str = "tag:arm.com,2025:endorsements/cca_platform#1.0.0";
+pub const DEFAULT_PLATFORM_PROFILE: &str = "tag:arm.com,2025:endorsements/cca_platform#1.0.0";
+pub const DEFAULT_REALM_PROFILE: &str = "tag:arm.com,2025:endorsements/cca_realm#1.0.0";
 
 #[derive(Debug, Clone, ValueEnum)]
 pub enum ResultType {
@@ -46,7 +48,7 @@ impl From<&ResultType> for ResultTypeChoice {
 }
 
 /// create trust anchor query and run it against the CoSERV service
-pub fn get_trust_anchor(
+pub fn get_platform_ta_using_inst_id(
     inst_id: Vec<u8>,
     coserv_service_base_url: &str,
     ca_cert: Option<&PathBuf>,
@@ -65,8 +67,8 @@ pub fn get_trust_anchor(
     )
 }
 
-/// create reference value query and run it against the CoSERV service
-pub fn get_reference_values(
+/// create reference value query for impl_id and run it against the CoSERV service
+pub fn get_platform_rv_using_impl_id(
     impl_id: Vec<u8>,
     coserv_service_base_url: &str,
     ca_cert: Option<&PathBuf>,
@@ -75,6 +77,26 @@ pub fn get_reference_values(
     result_type: &ResultType,
 ) -> Result<Coserv<'static>> {
     let rv_query = reference_value_query_from_impl_id(impl_id, result_type)?;
+
+    run_discovery_and_query(
+        &rv_query,
+        coserv_service_base_url,
+        ca_cert,
+        cache,
+        must_sign,
+    )
+}
+
+/// create reference value query for cca_rim and run it against the CoSERV service
+pub fn get_realm_rv_using_cca_rim(
+    cca_rim: Vec<u8>,
+    coserv_service_base_url: &str,
+    ca_cert: Option<&PathBuf>,
+    cache: Option<&PathBuf>,
+    must_sign: bool,
+    result_type: &ResultType,
+) -> Result<Coserv<'static>> {
+    let rv_query = reference_value_query_from_cca_rim(cca_rim, result_type)?;
 
     run_discovery_and_query(
         &rv_query,
@@ -132,7 +154,7 @@ pub fn trust_anchor_query_from_inst_id<'a>(
 
     // create coserv map
     let ta_coserv = CoservBuilder::new()
-        .profile(CoservProfile::Uri(DEFAULT_CCA_PROFILE.into()))
+        .profile(CoservProfile::Uri(DEFAULT_PLATFORM_PROFILE.into()))
         .query(ta_query.into())
         .build()?;
 
@@ -168,7 +190,38 @@ pub fn reference_value_query_from_impl_id<'a>(
 
     // create coserv map
     let rv_coserv = CoservBuilder::new()
-        .profile(CoservProfile::Uri(DEFAULT_CCA_PROFILE.into()))
+        .profile(CoservProfile::Uri(DEFAULT_PLATFORM_PROFILE.into()))
+        .query(rv_query.into())
+        .build()?;
+
+    Ok(rv_coserv)
+}
+
+/// Create a CoSERV query from CCA Realm Initial Measurement
+pub fn reference_value_query_from_cca_rim<'a>(
+    cca_rim: Vec<u8>,
+    result_type: &ResultType,
+) -> Result<Coserv<'a>> {
+    validate_cca_rim_length(cca_rim.len())?;
+    let id = ClassIdTypeChoice::Bytes(TaggedBytes::new(cca_rim.as_slice().into()));
+    let cca_class_map = ClassMapBuilder::new().class_id(id).build()?;
+
+    let classes = vec![
+        StatefulClassBuilder::new()
+            .environment(cca_class_map)
+            .build()?,
+    ];
+
+    // create query map
+    let rv_query = CoservEnvQueryBuilder::new()
+        .artifact_type(ArtifactTypeChoice::ReferenceValues)
+        .result_type(result_type.into())
+        .environment_selector(EnvironmentSelectorMap::Class(classes))
+        .build()?;
+
+    // create coserv map
+    let rv_coserv = CoservBuilder::new()
+        .profile(CoservProfile::Uri(DEFAULT_REALM_PROFILE.into()))
         .query(rv_query.into())
         .build()?;
 
@@ -292,6 +345,20 @@ impl QueryClient {
         } else {
             self.query_runner.execute_query_unsigned(query).await?
         };
+
+        // verify if query is same as result's query
+        if query.query != result.query {
+            return Err(Error::custom(
+                "coserv query sent is not same as query received in coserv result",
+            ));
+        }
+
+        // verify expiry
+        if let Some(r) = &result.results
+            && r.expiry <= TimeStamp::now()
+        {
+            warn!("fetched CoSERV result has expired");
+        }
         Ok(result)
     }
 

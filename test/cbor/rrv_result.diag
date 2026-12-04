@@ -1,0 +1,109 @@
+{
+  / profile / 0: "tag:arm.com,2025:endorsements/cca_realm#1.0.0",
+  / query / 1: {
+    / artifact-type / 0: 2 / reference-values /,
+    / environment-selector / 1: {
+      / class / 0: [
+        [
+          {
+            0: 560(
+              h'311314AB73620350CF758834AE5C65D9E8C2DC7FEBE6E7D9654BBE864E300D49'
+            )
+          }
+        ]
+      ]
+    },
+    / result-type / 2: 0 / collected values /
+  },
+  / result / 2: {
+    / rvq / 0: [
+      {
+        / authorities / 1: [
+          558({
+            1: 2,
+            3: -7,
+            -1: 1,
+            -2: h'CF4B4DB205072B54D90B7DBD8EAAF7DECFC6B9A7EAD640FE4A3015C258C107C6',
+            -3: h'5C8AD59BE377FF25AC642B70C1A3D541AEABF12911741B724A8E97857674F852'
+          })
+        ],
+        / rv-triple / 2: [
+          {
+            0: {
+              0: 560(
+                h'311314AB73620350CF758834AE5C65D9E8C2DC7FEBE6E7D9654BBE864E300D49'
+              )
+            }
+          },
+          [
+            {
+              0: "cca.rim",
+              1: {
+                2: [
+                  [
+                    1,
+                    h'311314AB73620350CF758834AE5C65D9E8C2DC7FEBE6E7D9654BBE864E300D49'
+                  ]
+                ]
+              }
+            },
+            {
+              0: "cca.rem0",
+              1: {
+                2: [
+                  [
+                    1,
+                    h'24D5B0A296CC05CBD8068C5067C5BD473B770DDA6AE082FE3BA30ABE3F9A6AB1'
+                  ]
+                ]
+              }
+            },
+            {
+              0: "cca.rem1",
+              1: {
+                2: [
+                  [
+                    1,
+                    h'788FC090BFC6B8ED903152BA8414E73DAF5B8C7BB1E79AD502AB0699B659ED16'
+                  ]
+                ]
+              }
+            },
+            {
+              0: "cca.rem2",
+              1: {
+                2: [
+                  [
+                    1,
+                    h'DAC46A58415DC3A00D7A741852008E9CAE64F52D03B9F76D76F4B3644FEFC416'
+                  ]
+                ]
+              }
+            },
+            {
+              0: "cca.rem3",
+              1: {
+                2: [
+                  [
+                    1,
+                    h'32C6AFC627E55585C03155359F331A0E225F6840DB947DD96EFAB81BE2671939'
+                  ]
+                ]
+              }
+            },
+            {
+              0: "cca.rpv",
+              1: {
+                4: 560(
+                  h'54686520717569636B2062726F776E20666F78206A756D7073206F766572203133206C617A7920646F67732E54686520717569636B2062726F776E20666F7820'
+                )
+              }
+            }
+          ]
+        ]
+      }
+    ],
+    / expiry / 10: 0("2099-05-14T08:34:47Z")
+  }
+}
+

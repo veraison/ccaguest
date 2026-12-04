@@ -107,6 +107,17 @@ pub fn check_output_file(output: &Path, force: bool) -> Result<()> {
     Ok(())
 }
 
+// Validate CCA RIM (Realm Initial Measurement) Length
+pub fn validate_cca_rim_length(len: usize) -> Result<()> {
+    match len {
+        32 | 48 | 64 => Ok(()),
+        _ => Err(Error::InvalidValue {
+            value: format!("got invalid cca_rim length: {}", len),
+            expected: "32, 48 or 64 bytes",
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -161,21 +161,31 @@ mod evidence {
 
 mod endorsements {
     use super::*;
-    use crate::coserv::{ResultType, get_reference_values, get_trust_anchor};
+    use crate::coserv::{
+        ResultType, get_platform_rv_using_impl_id, get_platform_ta_using_inst_id,
+        get_realm_rv_using_cca_rim,
+    };
 
     #[derive(Debug, Parser)]
     pub struct Args {
-        /// Implementation ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch reference values.
+        /// Implementation ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648),
+        /// base64 Standard or URL Safe encoding, padding optional). Use this to fetch platform reference values.
         #[arg(short = 'E', long, conflicts_with = "evidence")]
         impl_id: Option<String>,
 
-        /// Instance ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648), base64 Standard or URL Safe encoding, padding optional). Use this to fetch trust anchors.
+        /// Realm Initial Measurement (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648),
+        /// base64 Standard or URL Safe encoding, padding optional). Use this to fetch realm reference values.
+        #[arg(short = 'R', long, conflicts_with = "evidence")]
+        cca_rim: Option<String>,
+
+        /// Instance ID (as per [rfc4648](https://datatracker.ietf.org/doc/html/rfc4648),
+        /// base64 Standard or URL Safe encoding, padding optional). Use this to fetch trust anchors.
         #[arg(short = 'I', long, conflicts_with = "evidence")]
         inst_id: Option<String>,
 
         /// Path to an evidence file in CBOR format. Use this to extract
-        /// impl-id and inst-id and then fetch endorsements.
-        #[arg(short = 'e', long, value_parser=utils::validate_input_file_path, conflicts_with_all = &["impl_id", "inst_id"])]
+        /// impl-id, inst-id and cca-rim and then fetch endorsements.
+        #[arg(short = 'e', long, value_parser=utils::validate_input_file_path, conflicts_with_all = &["impl_id", "inst_id", "cca_rim"])]
         evidence: Option<PathBuf>,
 
         /// The base URL to a CoSERV service.
@@ -207,10 +217,15 @@ mod endorsements {
         #[arg(long, value_parser = utils::validate_output_path, default_value = "coserv_ta.cbor")]
         output_ta: PathBuf,
 
-        /// Output file path for fetched reference values. If not specified, the reference values will
+        /// Output file path for fetched platform reference values. If not specified, the reference values will
         /// be saved to default `coserv_rv.cbor` in the current working directory.
         #[arg(long, value_parser = utils::validate_output_path, default_value = "coserv_rv.cbor")]
         output_rv: PathBuf,
+
+        /// Output file path for fetched realm reference values. If not specified, the reference values will
+        /// be saved to default `coserv_rrv.cbor` in the current working directory.
+        #[arg(long, value_parser = utils::validate_output_path, default_value = "coserv_rrv.cbor")]
+        output_realm_rv: PathBuf,
 
         // Common flags for all commands.
         #[command(flatten)]
@@ -222,6 +237,7 @@ mod endorsements {
 
         let Args {
             impl_id,
+            cca_rim,
             inst_id,
             evidence,
             coserv_server,
@@ -231,25 +247,40 @@ mod endorsements {
             result_type,
             output_ta,
             output_rv,
+            output_realm_rv,
             ..
         } = args;
         debug!(
-            "Loaded arguments: impl_id={impl_id:?}, inst_id={inst_id:?}, evidence={evidence:?}, coserv_server={coserv_server}, ca_cert={ca_cert:?}, local_cache={local_cache:?}, must_sign={must_sign:?}, result_type={result_type:?}, output_ta={output_ta:?}, output_rv={output_rv:?}"
+            "Loaded arguments: \n
+            impl_id={impl_id:?}, \n
+            cca_rim={cca_rim:?}, \n
+            inst_id={inst_id:?}, \n
+            evidence={evidence:?}, \n
+            coserv_server={coserv_server}, \n
+            ca_cert={ca_cert:?}, \n
+            local_cache={local_cache:?}, \n
+            must_sign={must_sign:?}, \n
+            result_type={result_type:?}, \n
+            output_ta={output_ta:?}, \n
+            output_rv={output_rv:?}, \n
+            output_realm_rv ={output_realm_rv :?}"
         );
 
         // Validate that selector to fetch endorsements is provided
-        let has_selector = impl_id.is_some() || inst_id.is_some() || evidence.is_some();
+        let has_selector =
+            impl_id.is_some() || cca_rim.is_some() || inst_id.is_some() || evidence.is_some();
         if !has_selector {
             return Err(Error::MissingField {
                 object: "endorsements",
-                field: "selector (--impl-id, --inst-id, or --evidence)",
+                field: "selector (--impl-id, --cca-rim, --inst-id, or --evidence)",
             });
         }
 
-        // get instance and implementation ids from input arguments or evidence
+        // get instance id, implementation id and realm rim from input arguments or evidence
 
         let mut inst_id_bytes = Vec::new();
         let mut impl_id_bytes = Vec::new();
+        let mut cca_rim_bytes = Vec::new();
 
         if let Some(ref inst_id_str) = inst_id {
             inst_id_bytes = utils::decode_base64(inst_id_str)?;
@@ -273,6 +304,12 @@ mod endorsements {
             debug!("got impl_id from arguments");
         }
 
+        if let Some(ref cca_rim_str) = cca_rim {
+            cca_rim_bytes = utils::decode_base64(cca_rim_str)?;
+            utils::validate_cca_rim_length(cca_rim_bytes.len())?;
+            debug!("got cca_rim from arguments");
+        }
+
         if let Some(ref evidence_path_buf) = evidence {
             debug!("Evidence file provided. Extracting inst_id and impl_id from evidence.");
             let raw = fs::read(evidence_path_buf)?;
@@ -285,7 +322,7 @@ mod endorsements {
                     expected: "33 bytes",
                 });
             }
-            debug!("got inst_id from evidence");
+            debug!("got inst_id from evidence: {:?}", inst_id_bytes);
 
             impl_id_bytes = evidence.platform.implementation_id;
             if impl_id_bytes.len() != 32 {
@@ -294,7 +331,11 @@ mod endorsements {
                     expected: "32 bytes",
                 });
             }
-            debug!("got impl_id from evidence");
+            debug!("got impl_id from evidence: {:?}", impl_id_bytes);
+
+            cca_rim_bytes = evidence.realm.initial_measurement;
+            utils::validate_cca_rim_length(cca_rim_bytes.len())?;
+            debug!("got cca_rim from evidence: {:?}", cca_rim_bytes);
         }
 
         // performing the actual fetch from inst_id and impl_id
@@ -303,7 +344,7 @@ mod endorsements {
             utils::check_output_file(&output_ta, args.common.force)?;
 
             debug!("Fetching trust anchors for inst_id");
-            let result_ta = get_trust_anchor(
+            let result_ta = get_platform_ta_using_inst_id(
                 inst_id_bytes,
                 &coserv_server,
                 ca_cert.as_ref(),
@@ -322,8 +363,8 @@ mod endorsements {
         if !impl_id_bytes.is_empty() {
             utils::check_output_file(&output_rv, args.common.force)?;
 
-            debug!("Fetching reference values for impl_id");
-            let result_rv = get_reference_values(
+            debug!("Fetching platform reference values for impl_id");
+            let result_rv = get_platform_rv_using_impl_id(
                 impl_id_bytes,
                 &coserv_server,
                 ca_cert.as_ref(),
@@ -332,11 +373,31 @@ mod endorsements {
                 &result_type,
             )?;
 
-            debug!("Reference values: {:?}", result_rv);
+            debug!("Platform Reference values: {:?}", result_rv);
             let result_rv_cbor = result_rv.to_cbor()?;
 
             utils::write_output_to_file(&result_rv_cbor, &output_rv)?;
-            info!("Reference values saved to: {:?}", output_rv);
+            info!("Platform Reference values saved to: {:?}", output_rv);
+        }
+
+        if !cca_rim_bytes.is_empty() {
+            utils::check_output_file(&output_realm_rv, args.common.force)?;
+
+            debug!("Fetching realm reference values for cca_rim");
+            let result_rrv = get_realm_rv_using_cca_rim(
+                cca_rim_bytes,
+                &coserv_server,
+                ca_cert.as_ref(),
+                local_cache.as_ref(),
+                must_sign,
+                &result_type,
+            )?;
+
+            debug!("Realm Reference values: {:?}", result_rrv);
+            let result_rrv_cbor = result_rrv.to_cbor()?;
+
+            utils::write_output_to_file(&result_rrv_cbor, &output_realm_rv)?;
+            info!("Realm Reference values saved to: {:?}", output_realm_rv);
         }
 
         Ok(())
@@ -345,7 +406,10 @@ mod endorsements {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::coserv::{reference_value_query_from_impl_id, trust_anchor_query_from_inst_id};
+        use crate::coserv::{
+            reference_value_query_from_cca_rim, reference_value_query_from_impl_id,
+            trust_anchor_query_from_inst_id,
+        };
         use base64::{Engine as _, engine::general_purpose};
         use coserv_rs::discovery::DiscoveryDocument;
         use regl::attesters::cca::utils::decode_cca_token;
@@ -413,6 +477,25 @@ mod endorsements {
                 .mount(&server)
                 .await;
 
+            let cca_rim = evidence.realm.initial_measurement;
+
+            let rrv_query = reference_value_query_from_cca_rim(cca_rim, &ResultType::Collected)
+                .unwrap()
+                .to_b64_url()
+                .unwrap();
+
+            let rrv_endpoint = format!("/endorsement-distribution/v1/coserv/{rrv_query}");
+
+            let rrv_result = fs::read("test/cbor/rrv_result.cbor").unwrap();
+
+            Mock::given(method("GET"))
+                .and(path(rrv_endpoint))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_raw(rrv_result, "application/coserv+cbor"),
+                )
+                .mount(&server)
+                .await;
+
             debug!("Mock server running at {}", server.uri());
 
             server
@@ -431,17 +514,59 @@ mod endorsements {
 
             let impl_id_str = general_purpose::STANDARD.encode(evidence.platform.implementation_id);
 
+            let cca_rim_str = general_purpose::STANDARD.encode(evidence.realm.initial_measurement);
+
+            let temp_dir = tempfile::tempdir().unwrap();
+            let output_rv = temp_dir.path().join("test_rv_result.cbor");
+            let output_realm_rv = temp_dir.path().join("test_rrv_result.cbor");
+            let output_ta = temp_dir.path().join("test_ta_result.cbor");
+
             let args = endorsements::Args {
                 impl_id: Some(impl_id_str),
                 inst_id: Some(inst_id_str),
+                cca_rim: Some(cca_rim_str),
                 evidence: None,
                 coserv_server: server.uri(),
                 ca_cert: None,
                 local_cache: None,
                 must_sign: false,
                 result_type: ResultType::Collected,
-                output_rv: std::path::PathBuf::from("rv_result.cbor"),
-                output_ta: std::path::PathBuf::from("ta_result.cbor"),
+                output_rv,
+                output_realm_rv,
+                output_ta,
+                common: CommonFlags {
+                    pretty: false,
+                    force: true,
+                },
+            };
+            let result = endorsements::fetch(args);
+            assert!(result.is_ok());
+        }
+
+        #[test]
+        fn test_fetch_endorsements_using_evidence() {
+            let server = Runtime::new()
+                .unwrap()
+                .block_on(async { start_mock_coserv_server().await });
+
+            let temp_dir = tempfile::tempdir().unwrap();
+            let output_rv = temp_dir.path().join("test_rv_result.cbor");
+            let output_realm_rv = temp_dir.path().join("test_rrv_result.cbor");
+            let output_ta = temp_dir.path().join("test_ta_result.cbor");
+
+            let args = endorsements::Args {
+                impl_id: None,
+                inst_id: None,
+                cca_rim: None,
+                evidence: Some("test/cbor/ccatoken.cbor".into()),
+                coserv_server: server.uri(),
+                ca_cert: None,
+                local_cache: None,
+                must_sign: false,
+                result_type: ResultType::Collected,
+                output_rv,
+                output_realm_rv,
+                output_ta,
                 common: CommonFlags {
                     pretty: false,
                     force: true,

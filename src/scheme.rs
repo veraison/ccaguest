@@ -43,8 +43,12 @@ impl Scheme for CcaCustomScheme {
         "custom cca scheme".to_string()
     }
 
-    fn profile(&self) -> String {
-        self.inner.profile()
+    fn evidence_mediatype(&self) -> String {
+        self.inner.evidence_mediatype()
+    }
+
+    fn get_supported_corim_profiles(&self) -> Vec<String> {
+        self.inner.get_supported_corim_profiles()
     }
 
     fn match_evidence(&self, evidence: &[u8]) -> bool {
@@ -58,10 +62,10 @@ impl Scheme for CcaCustomScheme {
     fn validate_and_parse_evidence<'a>(
         &self,
         evidence: &[u8],
-        trust_anchor: &CryptoKeyTypeChoice<'a>,
+        trust_anchors: &[CryptoKeyTypeChoice<'a>],
     ) -> Result<Vec<Ect<'a>>> {
         self.inner
-            .validate_and_parse_evidence(evidence, trust_anchor)
+            .validate_and_parse_evidence(evidence, trust_anchors)
     }
 
     /// get_policies returns the list of default and custom policy.
